@@ -1,25 +1,48 @@
-# Module 1 Recovery Procedure
+# Backup and Recovery Procedure
 
-Use these commands against a development or backup environment. They do not run from the web page and do not change Module 2 or Module 3.
+Back up the **complete** database. Partial, table-by-table exports are not enough: purchase orders depend on suppliers, materials and status history, and Laravel needs the `migrations` table to know which migrations have run.
 
-## Export supplier and purchase-order data
+A full backup contains these seven tables:
+
+`suppliers`, `raw_materials`, `purchase_orders`, `purchase_order_status_history`, `dessert_batches`, `wastage_logs`, `migrations`
+
+The commands below are for Windows PowerShell with XAMPP. They do not run from the web page. Add `-p` after `-uroot` if your MySQL account has a password.
+
+## Back up
+
+Save backups **outside the repository folder**. They contain your data and must not be committed.
 
 ```powershell
-mysqldump -uroot -p --single-transaction suka_dessert_inventory suppliers raw_materials purchase_orders > module1-backup.sql
+New-Item -ItemType Directory -Force C:\suka-backups
+$file = "C:\suka-backups\suka_full_$(Get-Date -Format yyyyMMdd_HHmmss).sql"
+C:\xampp\mysql\bin\mysqldump.exe -uroot --single-transaction --routines --triggers --default-character-set=utf8mb4 --result-file="$file" suka_dessert_inventory
 ```
 
-The `--single-transaction` option creates a consistent InnoDB snapshot without locking normal reads.
+`--single-transaction` creates a consistent InnoDB snapshot without blocking normal use. Use `--result-file` rather than `>`: Windows PowerShell redirection can change the file encoding.
 
-## Restore a backup
+Check that every table is in the file (expect the seven names above):
 
 ```powershell
-mysql -uroot -p suka_dessert_inventory < module1-backup.sql
+Select-String -Path $file -Pattern '^CREATE TABLE'
 ```
 
-Restore only after confirming the target database and backup file. A restore replaces rows in the selected tables.
+## Restore
+
+First restore into a **new, separate** database and check it. This leaves the current database untouched. Replace `<file>` with your backup's file name.
+
+```powershell
+C:\xampp\mysql\bin\mysql.exe -uroot -e "CREATE DATABASE suka_dessert_restore_check CHARACTER SET utf8mb4"
+cmd /c "C:\xampp\mysql\bin\mysql.exe -uroot --default-character-set=utf8mb4 suka_dessert_restore_check < C:\suka-backups\<file>"
+```
+
+Only after confirming the contents, and only if the real database must be replaced: stop the application, take one more backup of the current state, then run the same restore command with `suka_dessert_inventory` as the target.
+
+**A restore replaces the tables in the target database.** Changes made after the backup are lost.
+
+After restoring, run `php artisan migrate:status`.
 
 ## Recovery behavior in the application
 
-Supplier and purchase-order writes use database transactions. If a write fails, Module 1 rolls back the transaction, logs the technical error to the PHP error log, and shows a generic error message without exposing credentials or SQL details.
+Writes use database transactions. If a write fails, the transaction is rolled back, the technical error is written to `storage/logs/laravel.log`, and the user sees a generic message without credentials or SQL details.
 
 Normal purchase-order cancellation changes `Pending` to `Cancelled` and retains the record for history. A mistaken or invalid purchase order changes `Pending` to `Voided` and is also retained for audit history. Receiving changes `Pending` to `Received` only; it does not change raw-material quantity. `Received`, `Cancelled`, and `Voided` are final statuses.

@@ -2,17 +2,56 @@
 
 Laravel 12 / PHP 8.2+, with physically separated modules and the original page design. Start with [the pre-conversion analysis and migration map](docs/CURRENT_SYSTEM_ANALYSIS.md), then [the conversion report](docs/CONVERSION_REPORT.md).
 
-## Run locally
+## Project status (2026-12-05)
 
-1. Run `composer install`. If XAMPP ZIP is disabled, use `php -d extension=zip C:/composer/composer.phar install` or enable ZIP in your PHP configuration.
-2. Copy `.env.example` to `.env` if it does not exist, then run `php artisan key:generate`.
-3. Set your MySQL connection in `.env`. Take a verified database backup before migration. For a rehearsal, use a **copy** of the existing database with the same tables and IDs.
-4. Run `php artisan migrate` against the intended database copy. The baseline adopts existing tables; it creates missing tables only. The second migration adds remarks when missing, extends PO statuses, restricts historical cascades and adds status history. MySQL DDL is not transactionally reversible; rehearse and verify the backup first.
-5. Run `php artisan serve`, then open `http://localhost:8000`.
+- The migration from procedural PHP to Laravel is complete. Laravel is the active implementation.
+- The database migration is complete on the development database: all three migrations are applied. Each other computer must run the migrations on its own database.
+  - `2026_11_16_000001_adopt_inventory_tables`
+  - `2026_11_16_000002_preserve_purchase_order_history`
+  - `2026_12_05_000003_add_missing_purchase_order_indexes`
+- Current GitHub branch: [`feature/laravel-migration`](https://github.com/Baaisharah/SQA/tree/feature/laravel-migration). It has not been merged into `main`, which still holds the old PHP version.
+- The old PHP pages are archived in [`legacy/`](legacy/README.md). Do not run them.
 
-For Apache/XAMPP, set the site document root to this repository's **public/** directory and enable `mod_rewrite`. Never serve the repository root: the original procedural PHP files are retained for reference and still contain their old behavior. Public routes redirect old GET bookmarks to Laravel. Old POST dispatch is not enabled.
+## Requirements
 
-The `.env` created during implementation has a local application key and the existing default connection values. It is ignored by Git. No migration or sample SQL import has been run against the existing application database.
+PHP 8.2+, Composer, and MySQL or MariaDB (XAMPP is fine). Node.js is only needed for the optional checks in `tools/`; the application has no front-end build step. Pages load Tailwind, fonts and icons from the internet.
+
+## Install
+
+```powershell
+git clone https://github.com/Baaisharah/SQA.git
+cd SQA
+git switch feature/laravel-migration
+composer install
+Copy-Item .env.example .env
+php artisan key:generate
+```
+
+If XAMPP ZIP is disabled, use `php -d extension=zip C:/composer/composer.phar install` or enable ZIP in your PHP configuration. Do not copy over an existing `.env`.
+
+## Set up the database
+
+Start MySQL in the XAMPP control panel and set your connection in `.env` (default database: `suka_dessert_inventory`). Then choose one case.
+
+**New, empty setup.** Create an empty database named `suka_dessert_inventory`, then run `php artisan migrate`. This creates all tables with no data.
+
+**New setup with sample data.** Only if the database does **not** exist yet: import `suka_dessert_inventory.sql` (it creates the database, tables and sample rows), then run `php artisan migrate`.
+
+**Existing database with data.** Do not import any SQL file. Take a full backup first ([how](MODULE1_RECOVERY.md)), rehearse `php artisan migrate` on a copy, then run it on the real database. The first migration adopts existing tables and creates only missing ones. The second adds remarks when missing, extends PO statuses, restricts historical cascades and adds status history. The third adds missing purchase-order indexes. MySQL DDL is not transactionally reversible.
+
+`module1_capacity_seed.sql` adds 500 test suppliers and orders. Run it only on a disposable test database. It contains `USE suka_dessert_inventory;`, so change that line to your test database first.
+
+Check the result with `php artisan migrate:status`.
+
+## Start the application
+
+```powershell
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+Open <http://127.0.0.1:8000>. There is no login, so keep the server on this computer only.
+
+For Apache/XAMPP, set the site document root to this repository's **public/** directory and enable `mod_rewrite`. Never serve the repository root or `legacy/`. Public routes redirect old GET bookmarks to Laravel. Old POST dispatch is not enabled.
 
 ## Module ownership
 
@@ -42,12 +81,16 @@ Run `composer test` or `php vendor/phpunit/phpunit/phpunit --testdox`. PHPUnit *
 
 Additional Windows checks use installed Chrome, Node 24 and XAMPP without Node packages: `node tools/browser-smoke.cjs` creates a uniquely named browser fixture and runs a temporary local server and headless browser. `node tools/mysql-smoke.cjs` initializes a separate temporary MariaDB instance under `storage/testing/mysql-*`, imports the legacy SQL into that instance, verifies migration/locks/history/capacity, and shuts it down. Neither command uses the normal XAMPP database. Test storage is ignored by Git; existing fixture databases are never replaced automatically.
 
-The one-time view conversion scripts in `tools/` document how original markup was retained. Do not rerun them after manually editing Blade without reviewing the resulting changes. They are not needed at runtime.
+`node tools/verify-preserved-ui.cjs` checks that the Blade views keep the original styling by reading (not running) the archived pages in `legacy/`.
+
+`node tools/mysql-smoke.cjs` needs the `storage/testing/` folder to exist; create it after a fresh clone.
+
+The one-time view conversion scripts are archived in [`legacy/migration-tools/`](legacy/README.md) to document how the original markup was retained. Do not run them. They are not needed at runtime.
 
 ## Recovery
 
-Keep [the existing recovery instructions](MODULE1_RECOVERY.md). Include `purchase_order_status_history` and `migrations` in a full Laravel database backup, in addition to the original five tables. Prefer a full consistent InnoDB export.
+Follow [the backup and recovery instructions](MODULE1_RECOVERY.md). Back up the complete database, including `purchase_order_status_history` and `migrations`, and keep backups outside the repository.
 
 Failed service writes roll back automatically, including history and wastage inserts. Migrations never run during HTTP requests. The adoption/history migrations deliberately refuse destructive `down()` operations: historical rows and adopted legacy tables must not be dropped by rollback. Restore a verified backup to recover from migration problems; do not run `migrate:fresh`, `db:wipe` or the legacy sample-data SQL against existing data.
 
-Serve `public/` only. Review staged changes before committing: `module1_supplier_order.php`, `suka_dessert_inventory.sql`, `MODULE1_RECOVERY.md` and `module1_capacity_seed.sql` already had user changes before this refactor and have been left untouched.
+Serve `public/` only. Review staged changes before committing. Never save a database backup over `suka_dessert_inventory.sql`: it is the tracked sample-data file, and phpMyAdmin suggests the same name when exporting.

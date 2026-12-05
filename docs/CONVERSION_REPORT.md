@@ -1,5 +1,11 @@
 # Laravel MVC conversion report
 
+> **Clarification added 2026-12-05.** This report is kept as a historical record of the conversion; its findings below have not been rewritten. Since it was written:
+> - All migrations, including a third one (`2026_12_05_000003_add_missing_purchase_order_indexes`), have been applied to the development database.
+> - The old PHP pages and the original logo moved to `legacy/`. The conversion scripts `convert-legacy-views.cjs` and `finish-views.cjs` moved to `legacy/migration-tools/` and must not be run.
+> - Leftover browser profile and temporary MariaDB data files under `storage/testing/` were removed. The two SQLite fixtures and the temporary server's error log were kept.
+> - Current setup instructions are in the root `README.md`.
+
 ## 1. Files created
 
 The complete inventory of 109 source/configuration/documentation files added by this refactor is below. Original user files are excluded. Installed `vendor/` dependencies, generated caches, the local `.env` and isolated test storage are also excluded from the source inventory.

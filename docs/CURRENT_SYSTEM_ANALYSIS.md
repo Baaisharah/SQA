@@ -1,5 +1,7 @@
 ﻿# Current system analysis and migration map
 
+> **Clarification added 2026-12-05.** This is the pre-conversion analysis, kept as a historical record. File locations below are the original ones: the old PHP pages and root logo are now in `legacy/`.
+
 Prepared before conversion. Original PHP, SQL, logo, recovery documentation and capacity seed are retained, including pre-existing uncommitted changes.
 
 ## Current system
