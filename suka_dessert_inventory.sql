@@ -94,11 +94,14 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     supplier_id INT UNSIGNED NOT NULL,
     material_id INT UNSIGNED NOT NULL,
     quantity_ordered DECIMAL(10,2) NOT NULL,
-    order_status ENUM('Pending', 'Received', 'Cancelled') NOT NULL DEFAULT 'Pending',
+    order_status ENUM('Pending', 'Received', 'Cancelled', 'Voided') NOT NULL DEFAULT 'Pending',
     order_date DATE NOT NULL,
+    remarks VARCHAR(500) NULL,
     PRIMARY KEY (order_id),
     KEY idx_purchase_orders_supplier_id (supplier_id),
     KEY idx_purchase_orders_material_id (material_id),
+    KEY idx_purchase_orders_status (order_status),
+    KEY idx_purchase_orders_date (order_date),
     CONSTRAINT fk_purchase_orders_supplier
         FOREIGN KEY (supplier_id)
         REFERENCES suppliers (supplier_id)
@@ -110,6 +113,11 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
         ON DELETE CASCADE
         ON UPDATE CASCADE
 ) ENGINE=InnoDB;
+
+-- Safely extend an existing purchase-order status column without changing rows or IDs.
+ALTER TABLE purchase_orders
+    MODIFY COLUMN order_status ENUM('Pending', 'Received', 'Cancelled', 'Voided')
+    NOT NULL DEFAULT 'Pending';
 
 -- =============================================================
 -- Sample data: suppliers

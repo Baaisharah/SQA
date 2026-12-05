@@ -59,7 +59,47 @@ function validDate(string $date): bool
     return $parsed !== false && $parsed->format('Y-m-d') === $date;
 }
 
+function validPhone(string $phone): bool
+{
+    return preg_match('/^\+?[0-9][0-9\s().-]{6,29}$/D', $phone) === 1;
+}
+
+function recordExists(PDO $pdo, string $table, string $column, int $id): bool
+{
+    $statement = $pdo->prepare("SELECT 1 FROM {$table} WHERE {$column} = :id LIMIT 1");
+    $statement->execute([':id' => $id]);
+    return $statement->fetchColumn() !== false;
+}
+
+function validPurchaseOrderStatus(string $status): bool
+{
+    return in_array($status, ['Pending', 'Received', 'Cancelled', 'Voided'], true);
+}
+
 try {
+    $statusColumnCheck = $pdo->prepare(
+        "SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'purchase_orders' AND COLUMN_NAME = 'order_status'"
+    );
+    $statusColumnCheck->execute();
+    $statusColumnType = (string) $statusColumnCheck->fetchColumn();
+    if ($statusColumnType !== '' && !str_contains($statusColumnType, "'Voided'")) {
+        $pdo->exec(
+            "ALTER TABLE purchase_orders
+             MODIFY COLUMN order_status ENUM('Pending', 'Received', 'Cancelled', 'Voided')
+             NOT NULL DEFAULT 'Pending'"
+        );
+    }
+
+    $remarksColumnCheck = $pdo->prepare(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'purchase_orders' AND COLUMN_NAME = 'remarks'"
+    );
+    $remarksColumnCheck->execute();
+    if ((int) $remarksColumnCheck->fetchColumn() === 0) {
+        $pdo->exec('ALTER TABLE purchase_orders ADD COLUMN remarks VARCHAR(500) NULL AFTER order_date');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string) ($_POST['action'] ?? '');
         requireCsrf((string) ($_POST['csrf_token'] ?? ''), $csrfToken);
@@ -72,11 +112,12 @@ try {
             $email = trim((string) ($_POST['email'] ?? ''));
             $address = trim((string) ($_POST['address'] ?? ''));
 
-            if ($supplierName === '' || $contactPerson === '' || $phone === '' || $email === '' || $address === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                redirectTo('suppliers', 'error', 'Please complete all supplier fields with a valid email address.');
+            if ($supplierName === '' || $contactPerson === '' || $phone === '' || $address === '' || !validPhone($phone) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                redirectTo('suppliers', 'error', 'Please complete all supplier fields with a valid phone number and email address.');
             }
 
             if ($action === 'create_supplier') {
+                $pdo->beginTransaction();
                 $statement = $pdo->prepare(
                     'INSERT INTO suppliers (supplier_name, contact_person, phone, email, address)
                      VALUES (:supplier_name, :contact_person, :phone, :email, :address)'
@@ -88,6 +129,7 @@ try {
                     ':email' => $email,
                     ':address' => $address,
                 ]);
+                $pdo->commit();
                 redirectTo('suppliers', 'success', 'Supplier added successfully.');
             }
 
@@ -95,6 +137,7 @@ try {
                 redirectTo('suppliers', 'error', 'The selected supplier is invalid.');
             }
 
+            $pdo->beginTransaction();
             $statement = $pdo->prepare(
                 'UPDATE suppliers SET supplier_name = :supplier_name, contact_person = :contact_person,
                     phone = :phone, email = :email, address = :address WHERE supplier_id = :supplier_id'
@@ -107,6 +150,7 @@ try {
                 ':address' => $address,
                 ':supplier_id' => $supplierId,
             ]);
+            $pdo->commit();
             redirectTo('suppliers', 'success', 'Supplier details updated.');
         }
 
@@ -116,8 +160,10 @@ try {
                 redirectTo('suppliers', 'error', 'The selected supplier is invalid.');
             }
 
+            $pdo->beginTransaction();
             $statement = $pdo->prepare('DELETE FROM suppliers WHERE supplier_id = :supplier_id');
             $statement->execute([':supplier_id' => $supplierId]);
+            $pdo->commit();
             redirectTo('suppliers', 'success', 'Supplier deleted. Related purchase orders were removed by the database.');
         }
 
@@ -128,10 +174,19 @@ try {
             $orderStatus = (string) ($_POST['order_status'] ?? 'Pending');
             $orderDate = (string) ($_POST['order_date'] ?? '');
 
-            if ($supplierId === false || $supplierId < 1 || $materialId === false || $materialId < 1 || $quantity === false || $quantity < 1 || !in_array($orderStatus, ['Pending', 'Received', 'Cancelled'], true) || !validDate($orderDate)) {
+            if ($supplierId === false || $supplierId < 1 || $materialId === false || $materialId < 1 || $quantity === false || $quantity < 1 || $orderStatus !== 'Pending' || !validDate($orderDate)) {
                 redirectTo('create-order', 'error', 'Please complete the purchase order with valid values.');
             }
 
+            if (!recordExists($pdo, 'suppliers', 'supplier_id', $supplierId)) {
+                redirectTo('create-order', 'error', 'The selected supplier could not be found.');
+            }
+
+            if (!recordExists($pdo, 'raw_materials', 'material_id', $materialId)) {
+                redirectTo('create-order', 'error', 'The selected raw material could not be found.');
+            }
+
+            $pdo->beginTransaction();
             $statement = $pdo->prepare(
                 'INSERT INTO purchase_orders
                     (supplier_id, material_id, quantity_ordered, order_status, order_date)
@@ -144,34 +199,43 @@ try {
                 ':order_status' => $orderStatus,
                 ':order_date' => $orderDate,
             ]);
+            $pdo->commit();
             redirectTo('orders', 'success', 'Purchase order created successfully.');
         }
 
         if ($action === 'update_order_status') {
             $orderId = filter_var($_POST['order_id'] ?? null, FILTER_VALIDATE_INT);
             $orderStatus = (string) ($_POST['order_status'] ?? '');
-            if ($orderId === false || $orderId < 1 || !in_array($orderStatus, ['Received', 'Cancelled'], true)) {
-                redirectTo('orders', 'error', 'Only Pending purchase orders can be updated to Received or Cancelled.');
+            $remarks = trim((string) ($_POST['remarks'] ?? ''));
+            if ($orderId === false || $orderId < 1 || !validPurchaseOrderStatus($orderStatus) || $orderStatus === 'Pending') {
+                redirectTo('orders', 'error', 'Only Pending purchase orders can be updated to Received, Cancelled, or Voided.');
             }
-            $currentStatement = $pdo->prepare('SELECT order_status FROM purchase_orders WHERE order_id = :order_id');
+            if (mb_strlen($remarks) > 500) {
+                redirectTo('orders', 'error', 'Remarks must be 500 characters or fewer.');
+            }
+            $pdo->beginTransaction();
+            $currentStatement = $pdo->prepare('SELECT order_status FROM purchase_orders WHERE order_id = :order_id FOR UPDATE');
             $currentStatement->execute([':order_id' => $orderId]);
-            if ($currentStatement->fetchColumn() !== 'Pending') {
+            $currentStatus = $currentStatement->fetchColumn();
+            if ($currentStatus === false) {
+                $pdo->rollBack();
+                redirectTo('orders', 'error', 'The selected purchase order could not be found.');
+            }
+            if ($currentStatus !== 'Pending') {
+                $pdo->rollBack();
                 redirectTo('orders', 'error', 'Only Pending purchase orders can be updated.');
             }
-            $statement = $pdo->prepare('UPDATE purchase_orders SET order_status = :order_status WHERE order_id = :order_id');
-            $statement->execute([':order_status' => $orderStatus, ':order_id' => $orderId]);
-            redirectTo('orders', 'success', 'Purchase order status updated successfully.');
-        }
-
-        if ($action === 'delete_order') {
-            $orderId = filter_var($_POST['order_id'] ?? null, FILTER_VALIDATE_INT);
-            if ($orderId === false || $orderId < 1) {
-                redirectTo('orders', 'error', 'The selected purchase order is invalid.');
+            $statement = $pdo->prepare('UPDATE purchase_orders SET order_status = :order_status, remarks = :remarks WHERE order_id = :order_id');
+            $statement->execute([
+                ':order_status' => $orderStatus,
+                ':remarks' => $remarks !== '' ? $remarks : null,
+                ':order_id' => $orderId,
+            ]);
+            if ($statement->rowCount() !== 1) {
+                throw new RuntimeException('Purchase order status update did not affect exactly one row.');
             }
-
-            $statement = $pdo->prepare('DELETE FROM purchase_orders WHERE order_id = :order_id');
-            $statement->execute([':order_id' => $orderId]);
-            redirectTo('orders', 'success', 'Purchase order deleted.');
+            $pdo->commit();
+            redirectTo('orders', 'success', 'Purchase order status updated successfully.');
         }
 
         redirectTo('suppliers', 'error', 'That supplier or order action is not available.');
@@ -181,8 +245,15 @@ try {
     $supplierSql = '';
     $supplierParams = [];
     if ($supplierSearch !== '') {
-        $supplierSql = 'WHERE supplier_name LIKE :supplier_search OR contact_person LIKE :supplier_search OR email LIKE :supplier_search';
-        $supplierParams[':supplier_search'] = '%' . $supplierSearch . '%';
+        $supplierSql = 'WHERE supplier_name LIKE :supplier_name_search
+            OR contact_person LIKE :contact_search
+            OR email LIKE :email_search';
+        $searchValue = '%' . $supplierSearch . '%';
+        $supplierParams = [
+            ':supplier_name_search' => $searchValue,
+            ':contact_search' => $searchValue,
+            ':email_search' => $searchValue,
+        ];
     }
 
     $supplierStatement = $pdo->prepare("SELECT supplier_id, supplier_name, contact_person, phone, email, address FROM suppliers {$supplierSql} ORDER BY supplier_name ASC");
@@ -195,8 +266,15 @@ try {
     $orderSql = '';
     $orderParams = [];
     if ($orderSearch !== '') {
-        $orderSql = 'WHERE s.supplier_name LIKE :order_search OR m.material_name LIKE :order_search OR po.order_status LIKE :order_search';
-        $orderParams[':order_search'] = '%' . $orderSearch . '%';
+        $orderSql = 'WHERE s.supplier_name LIKE :supplier_search
+            OR m.material_name LIKE :material_search
+            OR po.order_status LIKE :status_search';
+        $searchValue = '%' . $orderSearch . '%';
+        $orderParams = [
+            ':supplier_search' => $searchValue,
+            ':material_search' => $searchValue,
+            ':status_search' => $searchValue,
+        ];
     }
 
     $orderStatement = $pdo->prepare(
@@ -206,7 +284,7 @@ try {
          INNER JOIN suppliers s ON s.supplier_id = po.supplier_id
          INNER JOIN raw_materials m ON m.material_id = po.material_id
          {$orderSql}
-         ORDER BY CASE po.order_status WHEN 'Pending' THEN 1 WHEN 'Received' THEN 2 ELSE 3 END, po.order_date DESC, po.order_id DESC"
+         ORDER BY CASE po.order_status WHEN 'Pending' THEN 1 WHEN 'Received' THEN 2 WHEN 'Cancelled' THEN 3 WHEN 'Voided' THEN 4 ELSE 5 END, po.order_date DESC, po.order_id DESC"
     );
     $orderStatement->execute($orderParams);
     $orders = $orderStatement->fetchAll();
@@ -224,7 +302,8 @@ try {
         $pdo->rollBack();
     }
 
-    $flash = ['type' => 'error', 'message' => 'Database error: ' . $exception->getMessage()];
+    error_log('Module 1 database operation failed: ' . $exception->getMessage());
+    $flash = ['type' => 'error', 'message' => 'The database operation could not be completed. No changes were saved.'];
     $suppliers = $materials = $orders = [];
     $stats = ['total_suppliers' => 0, 'active_orders' => 0, 'pending_orders' => 0, 'received_orders' => 0];
 }
@@ -257,7 +336,7 @@ $tabLabels = ['suppliers' => 'Supplier List', 'create-order' => 'Create Purchase
         .soft-card { background:#fff; border:1px solid rgba(240,228,226,.8); box-shadow:0 8px 28px rgba(161,70,70,.06); } .stat-card { overflow:hidden; position:relative; } .stat-card::after { border:1px solid currentColor; border-radius:50%; content:''; height:90px; opacity:.09; position:absolute; right:-30px; top:-30px; width:90px; } .stat-icon { align-items:center; border-radius:12px; display:flex; height:42px; justify-content:center; width:42px; }
         .stat-coral { color:var(--primary); } .stat-coral .stat-icon { background:#FFF0EC; } .stat-green { color:#5B9072; } .stat-green .stat-icon { background:#EDF8F0; } .stat-orange { color:var(--secondary); } .stat-orange .stat-icon { background:#FFF6E9; } .stat-red { color:var(--dark); } .stat-red .stat-icon { background:#FCECEC; }
         .action-button { background:var(--primary); box-shadow:0 6px 14px rgba(218,101,86,.2); transition:all .2s ease; } .action-button:hover { background:var(--dark); transform:translateY(-1px); } .table-head { background:#FFF9F7; color:var(--muted); } .table-row { border-top:1px solid #F6EEEC; } .table-row:hover { background:#FFFCFB; }
-        .status-pill { border-radius:999px; display:inline-flex; font-size:.75rem; font-weight:700; padding:.35rem .65rem; } .status-pending { background:#FFF0D9; color:#9A5B0B; } .status-received { background:#E7F5EA; color:#37754D; } .status-cancelled { background:#F9E1E1; color:var(--dark); }
+        .status-pill { border-radius:999px; display:inline-flex; font-size:.75rem; font-weight:700; padding:.35rem .65rem; } .status-pending { background:#FFF0D9; color:#9A5B0B; } .status-received { background:#E7F5EA; color:#37754D; } .status-cancelled { background:#F9E1E1; color:var(--dark); } .status-voided { background:#EDE8F7; color:#68558C; }
         .icon-button { align-items:center; border-radius:8px; color:#AD9290; display:inline-flex; height:32px; justify-content:center; transition:all .2s ease; width:32px; } .icon-button:hover { background:#FFF0EC; color:var(--dark); } .field { background:#FFFDFD; border:1px solid #EEDBD7; border-radius:8px; color:var(--ink); outline:none; padding:.7rem .8rem; width:100%; } .field:focus { border-color:var(--secondary); box-shadow:0 0 0 3px rgba(235,137,91,.13); }
         .tab-link { color:var(--muted); border-bottom:2px solid transparent; } .tab-link.active { border-color:var(--primary); color:var(--dark); font-weight:700; } .modal-backdrop { background:rgba(59,42,42,.48); } .modal-panel { animation:rise .18s ease-out; } @keyframes rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } } @media (max-width:1023px) { .sidebar { display:none; } }
     </style>
@@ -293,15 +372,15 @@ $tabLabels = ['suppliers' => 'Supplier List', 'create-order' => 'Create Purchase
             <div class="flex flex-col justify-between gap-4 border-b border-[#F0E4E2] p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 class="text-xl font-bold">Supplier directory</h2><p class="mt-1 text-xs text-[#8A7777]">Manage the partners behind every Suka Dessert ingredient.</p></div><div class="flex flex-col gap-3 sm:flex-row"><form class="relative" method="get"><input type="hidden" name="tab" value="suppliers"><label class="sr-only" for="supplier_q">Search suppliers</label><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#BBA5A3]"></i><input class="field w-full pl-9 text-sm sm:w-64" id="supplier_q" name="supplier_q" type="search" value="<?= e($supplierSearch) ?>" placeholder="Search suppliers..."></form><button class="action-button rounded-lg px-4 py-2.5 text-sm font-bold text-white" type="button" onclick="openModal('supplierModal')"><i class="fa-solid fa-plus mr-2"></i>Add Supplier</button></div></div>
             <div class="overflow-x-auto"><table class="min-w-[900px] w-full border-collapse text-left text-sm"><thead class="table-head text-[11px] uppercase tracking-wider"><tr><th class="px-6 py-4 font-bold">No.</th><th class="px-4 py-4 font-bold">Supplier</th><th class="px-4 py-4 font-bold">Contact Person</th><th class="px-4 py-4 font-bold">Phone</th><th class="px-4 py-4 font-bold">Email</th><th class="px-4 py-4 font-bold">Address</th><th class="px-4 py-4 font-bold">Actions</th></tr></thead><tbody><?php if (!$suppliers): ?><tr><td class="px-6 py-14 text-center text-[#8A7777]" colspan="7"><i class="fa-solid fa-truck-ramp-box mb-3 block text-2xl text-[#FDB773]"></i>No suppliers found.</td></tr><?php endif; ?><?php foreach ($suppliers as $index => $supplier): ?><tr class="table-row"><td class="px-6 py-4 font-semibold text-[#BBA5A3]"><?= e($index + 1) ?></td><td class="px-4 py-4 font-bold text-[#3B2A2A]"><?= e($supplier['supplier_name']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($supplier['contact_person']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($supplier['phone']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($supplier['email']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($supplier['address']) ?></td><td class="px-4 py-4"><div class="flex items-center gap-1"><button class="icon-button" type="button" title="Edit supplier" aria-label="Edit supplier" onclick='editSupplier(<?= json_encode($supplier, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>)'><i class="fa-solid fa-pen-to-square"></i></button><button class="icon-button hover:!bg-[#F9E1E1] hover:!text-[#A14646]" type="button" title="Delete supplier" aria-label="Delete supplier" onclick='deleteSupplier(<?= (int) $supplier['supplier_id'] ?>, <?= json_encode($supplier['supplier_name'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>)'><i class="fa-regular fa-trash-can"></i></button></div></td></tr><?php endforeach; ?></tbody></table></div><div class="border-t border-[#F0E4E2] px-6 py-4 text-xs text-[#8A7777]">Showing <?= e(count($suppliers)) ?> supplier<?= count($suppliers) === 1 ? '' : 's' ?>.</div>
         <?php elseif ($activeTab === 'create-order'): ?>
-            <div class="max-w-3xl p-5 sm:p-8"><div class="mb-6"><h2 class="text-xl font-bold">Create purchase order</h2><p class="mt-1 text-xs text-[#8A7777]">Request ingredients or packaging from a trusted supplier.</p></div><form method="post"><input name="csrf_token" type="hidden" value="<?= e($csrfToken) ?>"><input name="action" type="hidden" value="create_order"><div class="grid gap-5 sm:grid-cols-2"><label class="text-xs font-bold text-[#6F5A59] sm:col-span-2">Supplier<select class="field mt-2" name="supplier_id" required><option value="">Choose supplier</option><?php foreach ($suppliers as $supplier): ?><option value="<?= e($supplier['supplier_id']) ?>"><?= e($supplier['supplier_name']) ?></option><?php endforeach; ?></select></label><label class="text-xs font-bold text-[#6F5A59] sm:col-span-2">Material<select class="field mt-2" name="material_id" required><option value="">Choose material</option><?php foreach ($materials as $material): ?><option value="<?= e($material['material_id']) ?>"><?= e($material['material_name']) ?> (<?= e($material['unit']) ?>)</option><?php endforeach; ?></select></label><label class="text-xs font-bold text-[#6F5A59]">Quantity ordered<input class="field mt-2" name="quantity_ordered" type="number" min="1" required placeholder="0"></label><label class="text-xs font-bold text-[#6F5A59]">Order date<input class="field mt-2" name="order_date" type="date" value="<?= e($today->format('Y-m-d')) ?>" required></label><label class="text-xs font-bold text-[#6F5A59]">Order status<select class="field mt-2" name="order_status"><option>Pending</option><option>Received</option><option>Cancelled</option></select></label></div><div class="mt-7 flex justify-end"><button class="action-button rounded-lg px-5 py-2.5 text-sm font-bold text-white" type="submit"><i class="fa-solid fa-paper-plane mr-2"></i>Create purchase order</button></div></form></div>
+            <div class="max-w-3xl p-5 sm:p-8"><div class="mb-6"><h2 class="text-xl font-bold">Create purchase order</h2><p class="mt-1 text-xs text-[#8A7777]">Request ingredients or packaging from a trusted supplier.</p></div><form method="post"><input name="csrf_token" type="hidden" value="<?= e($csrfToken) ?>"><input name="action" type="hidden" value="create_order"><div class="grid gap-5 sm:grid-cols-2"><label class="text-xs font-bold text-[#6F5A59] sm:col-span-2">Supplier<select class="field mt-2" name="supplier_id" required><option value="">Choose supplier</option><?php foreach ($suppliers as $supplier): ?><option value="<?= e($supplier['supplier_id']) ?>"><?= e($supplier['supplier_name']) ?></option><?php endforeach; ?></select></label><label class="text-xs font-bold text-[#6F5A59] sm:col-span-2">Material<select class="field mt-2" name="material_id" required><option value="">Choose material</option><?php foreach ($materials as $material): ?><option value="<?= e($material['material_id']) ?>"><?= e($material['material_name']) ?> (<?= e($material['unit']) ?>)</option><?php endforeach; ?></select></label><label class="text-xs font-bold text-[#6F5A59]">Quantity ordered<input class="field mt-2" name="quantity_ordered" type="number" min="1" required placeholder="0"></label><label class="text-xs font-bold text-[#6F5A59]">Order date<input class="field mt-2" name="order_date" type="date" value="<?= e($today->format('Y-m-d')) ?>" required></label><label class="text-xs font-bold text-[#6F5A59]">Order status<select class="field mt-2" name="order_status"><option>Pending</option></select></label></div><div class="mt-7 flex justify-end"><button class="action-button rounded-lg px-5 py-2.5 text-sm font-bold text-white" type="submit"><i class="fa-solid fa-paper-plane mr-2"></i>Create purchase order</button></div></form></div>
         <?php elseif ($activeTab === 'orders'): ?>
-            <div class="flex flex-col justify-between gap-4 border-b border-[#F0E4E2] p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 class="text-xl font-bold">Purchase order tracking</h2><p class="mt-1 text-xs text-[#8A7777]">Follow every order from request to receipt.</p></div><form class="relative" method="get"><input type="hidden" name="tab" value="orders"><label class="sr-only" for="order_q">Search purchase orders</label><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#BBA5A3]"></i><input class="field w-full pl-9 text-sm sm:w-64" id="order_q" name="order_q" type="search" value="<?= e($orderSearch) ?>" placeholder="Search orders..."></form></div><div class="overflow-x-auto"><table class="min-w-[1000px] w-full border-collapse text-left text-sm"><thead class="table-head text-[11px] uppercase tracking-wider"><tr><th class="px-6 py-4 font-bold">PO No.</th><th class="px-4 py-4 font-bold">Supplier</th><th class="px-4 py-4 font-bold">Material</th><th class="px-4 py-4 font-bold">Quantity</th><th class="px-4 py-4 font-bold">Order Date</th><th class="px-4 py-4 font-bold">Status</th><th class="px-4 py-4 font-bold">Actions</th></tr></thead><tbody><?php if (!$orders): ?><tr><td class="px-6 py-14 text-center text-[#8A7777]" colspan="8"><i class="fa-solid fa-file-invoice mb-3 block text-2xl text-[#FDB773]"></i>No purchase orders found.</td></tr></tr><?php endif; ?><?php foreach ($orders as $order): ?><?php $statusClass = $order['order_status'] === 'Pending' ? 'status-pending' : ($order['order_status'] === 'Received' ? 'status-received' : 'status-cancelled'); ?><tr class="table-row"><td class="px-6 py-4 font-bold text-[#A14646]">PO-<?= e(str_pad((string) $order['order_id'], 4, '0', STR_PAD_LEFT)) ?></td><td class="px-4 py-4 font-semibold text-[#3B2A2A]"><?= e($order['supplier_name']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($order['material_name']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($order['quantity_ordered']) ?> <?= e($order['unit']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e(date('d M Y', strtotime($order['order_date']))) ?></td><td class="px-4 py-4"><span class="status-pill <?= e($statusClass) ?>"><?= e($order['order_status']) ?></span></td><td class="px-4 py-4"><div class="flex items-center gap-1"><button class="icon-button" type="button" title="View purchase order" aria-label="View purchase order" onclick='viewOrder(<?= json_encode($order, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>)'><i class="fa-regular fa-eye"></i></button><button class="icon-button" type="button" title="Update purchase order" aria-label="Update purchase order" onclick='openOrderUpdate(<?= json_encode($order, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>)'><i class="fa-regular fa-pen-to-square"></i></button><button class="icon-button hover:!bg-[#F9E1E1] hover:!text-[#A14646]" type="button" title="Cancel purchase order" aria-label="Cancel purchase order" onclick="deleteOrder(<?= (int) $order['order_id'] ?>)"><i class="fa-solid fa-ban"></i></button></div></td></tr><?php endforeach; ?></tbody></table></div><div class="border-t border-[#F0E4E2] px-6 py-4 text-xs text-[#8A7777]">Showing <?= e(count($orders)) ?> purchase order<?= count($orders) === 1 ? '' : 's' ?>.</div>
+            <div class="flex flex-col justify-between gap-4 border-b border-[#F0E4E2] p-5 sm:flex-row sm:items-center sm:p-6"><div><h2 class="text-xl font-bold">Purchase order tracking</h2><p class="mt-1 text-xs text-[#8A7777]">Follow every order from request to receipt.</p></div><form class="relative" method="get"><input type="hidden" name="tab" value="orders"><label class="sr-only" for="order_q">Search purchase orders</label><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#BBA5A3]"></i><input class="field w-full pl-9 text-sm sm:w-64" id="order_q" name="order_q" type="search" value="<?= e($orderSearch) ?>" placeholder="Search orders..."></form></div><div class="overflow-x-auto"><table class="min-w-[1000px] w-full border-collapse text-left text-sm"><thead class="table-head text-[11px] uppercase tracking-wider"><tr><th class="px-6 py-4 font-bold">PO No.</th><th class="px-4 py-4 font-bold">Supplier</th><th class="px-4 py-4 font-bold">Material</th><th class="px-4 py-4 font-bold">Quantity</th><th class="px-4 py-4 font-bold">Order Date</th><th class="px-4 py-4 font-bold">Status</th><th class="px-4 py-4 font-bold">Actions</th></tr></thead><tbody><?php if (!$orders): ?><tr><td class="px-6 py-14 text-center text-[#8A7777]" colspan="7"><i class="fa-solid fa-file-invoice mb-3 block text-2xl text-[#FDB773]"></i>No purchase orders found.</td></tr><?php endif; ?><?php foreach ($orders as $order): ?><?php $statusClass = $order['order_status'] === 'Pending' ? 'status-pending' : ($order['order_status'] === 'Received' ? 'status-received' : ($order['order_status'] === 'Cancelled' ? 'status-cancelled' : 'status-voided')); ?><tr class="table-row"><td class="px-6 py-4 font-bold text-[#A14646]">PO-<?= e(str_pad((string) $order['order_id'], 4, '0', STR_PAD_LEFT)) ?></td><td class="px-4 py-4 font-semibold text-[#3B2A2A]"><?= e($order['supplier_name']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($order['material_name']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e($order['quantity_ordered']) ?> <?= e($order['unit']) ?></td><td class="px-4 py-4 text-[#6F5A59]"><?= e(date('d M Y', strtotime($order['order_date']))) ?></td><td class="px-4 py-4"><span class="status-pill <?= e($statusClass) ?>"><?= e($order['order_status']) ?></span></td><td class="px-4 py-4"><div class="flex items-center gap-1"><button class="icon-button" type="button" title="View purchase order" aria-label="View purchase order" onclick='viewOrder(<?= json_encode($order, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>)'><i class="fa-regular fa-eye"></i></button>            <?php if ($order['order_status'] === 'Pending'): ?><button class="icon-button" type="button" title="Receive order" aria-label="Receive order" onclick="updateOrder(<?= (int) $order['order_id'] ?>, 'Received')"><i class="fa-solid fa-check"></i></button><button class="icon-button hover:!bg-[#F9E1E1] hover:!text-[#A14646]" type="button" title="Cancel Order" aria-label="Cancel Order" onclick="confirmOrderStatus(<?= (int) $order['order_id'] ?>, 'Cancelled')"><i class="fa-regular fa-circle-xmark"></i></button><button class="icon-button hover:!bg-[#EDE8F7] hover:!text-[#68558C]" type="button" title="Void PO" aria-label="Void PO" onclick="confirmOrderStatus(<?= (int) $order['order_id'] ?>, 'Voided')"><i class="fa-solid fa-ban"></i></button><?php endif; ?></div></td></tr><?php endforeach; ?></tbody></table></div><div class="border-t border-[#F0E4E2] px-6 py-4 text-xs text-[#8A7777]">Showing <?= e(count($orders)) ?> purchase order<?= count($orders) === 1 ? '' : 's' ?>.</div>
         <?php else: ?>
             <div class="p-5 sm:p-8"><div class="mb-6"><div class="mb-2 text-xs font-bold uppercase tracking-[.18em] text-[#EB895B]">Receiving desk</div><h2 class="text-xl font-bold">Receive order workflow</h2><p class="mt-1 text-xs text-[#8A7777]">Mark a pending order as received to complete the handoff.</p></div><?php $pendingOrders = array_filter($orders, static fn (array $order): bool => $order['order_status'] === 'Pending'); ?><?php if (!$pendingOrders): ?><div class="rounded-xl border border-[#CBE7D1] bg-[#F0FAF2] p-8 text-center"><i class="fa-solid fa-circle-check mb-3 text-3xl text-[#5B9072]"></i><h3 class="text-lg font-bold text-[#37754D]">All caught up</h3><p class="mt-1 text-sm text-[#6F7F70]">There are no pending purchase orders to receive.</p></div><?php else: ?><div class="grid gap-4 md:grid-cols-2"><?php foreach ($pendingOrders as $order): ?><div class="rounded-xl border border-[#F0E4E2] p-5"><div class="flex items-start justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-[#EB895B]">PO-<?= e(str_pad((string) $order['order_id'], 4, '0', STR_PAD_LEFT)) ?></div><h3 class="mt-1 text-lg font-bold"><?= e($order['material_name']) ?></h3></div><span class="status-pill status-pending">Pending</span></div><div class="mt-4 space-y-2 text-sm text-[#6F5A59]"><div class="flex justify-between"><span>Supplier</span><strong><?= e($order['supplier_name']) ?></strong></div><div class="flex justify-between"><span>Quantity</span><strong><?= e($order['quantity_ordered']) ?> <?= e($order['unit']) ?></strong></div></div><button class="action-button mt-5 w-full rounded-lg px-4 py-2.5 text-sm font-bold text-white" type="button" onclick="updateOrder(<?= (int) $order['order_id'] ?>, 'Received')"><i class="fa-solid fa-check mr-2"></i>Receive order</button></div><?php endforeach; ?></div><?php endif; ?></div>
         <?php endif; ?></section></div></main>
 
     <div id="supplierModal" class="modal-backdrop fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto p-4" role="dialog" aria-modal="true" aria-labelledby="supplier-title"><div class="modal-panel my-auto w-full max-w-2xl rounded-xl bg-white shadow-2xl"><div class="flex items-center justify-between border-b border-[#F0E4E2] px-6 py-5"><div><h2 id="supplier-title" class="text-xl font-bold">Add supplier</h2><p class="mt-1 text-xs text-[#8A7777]">Save a trusted supply partner.</p></div><button class="text-[#BBA5A3] hover:text-[#A14646]" type="button" aria-label="Close" onclick="closeModal('supplierModal')"><i class="fa-solid fa-xmark text-xl"></i></button></div><form method="post" class="p-6"><input name="csrf_token" type="hidden" value="<?= e($csrfToken) ?>"><input id="supplier-action" name="action" type="hidden" value="create_supplier"><input id="supplier-id" name="supplier_id" type="hidden"><div class="grid gap-4 sm:grid-cols-2"><label class="text-xs font-bold text-[#6F5A59] sm:col-span-2">Supplier name<input id="supplier-name" class="field mt-2" name="supplier_name" required maxlength="150" placeholder="e.g. Premium Cocoa Traders"></label><label class="text-xs font-bold text-[#6F5A59]">Contact person<input id="supplier-contact" class="field mt-2" name="contact_person" required maxlength="120"></label><label class="text-xs font-bold text-[#6F5A59]">Phone<input id="supplier-phone" class="field mt-2" name="phone" required maxlength="30"></label><label class="text-xs font-bold text-[#6F5A59]">Email<input id="supplier-email" class="field mt-2" name="email" type="email" required maxlength="150"></label><label class="text-xs font-bold text-[#6F5A59]">Address<input id="supplier-address" class="field mt-2" name="address" required maxlength="255"></label></div><div class="mt-6 flex justify-end gap-3"><button class="rounded-lg border border-[#EEDBD7] px-4 py-2.5 text-sm font-bold text-[#8A7777]" type="button" onclick="closeModal('supplierModal')">Cancel</button><button id="supplier-submit" class="action-button rounded-lg px-5 py-2.5 text-sm font-bold text-white" type="submit">Save supplier</button></div></form></div></div>
-    <div id="confirmModal" class="modal-backdrop fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div class="modal-panel my-auto w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"><div class="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#F9E1E1] text-[#A14646]"><i class="fa-solid fa-triangle-exclamation"></i></div><h2 id="confirm-title" class="text-xl font-bold">Confirm action</h2><p id="confirm-text" class="mt-2 text-sm leading-relaxed text-[#8A7777]"></p><form id="confirm-form" method="post" class="mt-6 flex justify-end gap-3"><input name="csrf_token" type="hidden" value="<?= e($csrfToken) ?>"><input id="confirm-action" name="action" type="hidden"><input id="confirm-id" name="supplier_id" type="hidden"><button class="rounded-lg border border-[#EEDBD7] px-4 py-2.5 text-sm font-bold text-[#8A7777]" type="button" onclick="closeModal('confirmModal')">Cancel</button><button class="rounded-lg bg-[#A14646] px-4 py-2.5 text-sm font-bold text-white" type="submit">Confirm</button></form></div></div>
+    <div id="confirmModal" class="modal-backdrop fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div class="modal-panel my-auto w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"><div class="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#F9E1E1] text-[#A14646]"><i class="fa-solid fa-triangle-exclamation"></i></div><h2 id="confirm-title" class="text-xl font-bold">Confirm action</h2><p id="confirm-text" class="mt-2 text-sm leading-relaxed text-[#8A7777]"></p><form id="confirm-form" method="post" class="mt-6 flex justify-end gap-3"><input name="csrf_token" type="hidden" value="<?= e($csrfToken) ?>"><input id="confirm-action" name="action" type="hidden"><input id="confirm-id" name="supplier_id" type="hidden"><input id="confirm-status" name="order_status" type="hidden"><button class="rounded-lg border border-[#EEDBD7] px-4 py-2.5 text-sm font-bold text-[#8A7777]" type="button" onclick="closeModal('confirmModal')">Cancel</button><button class="rounded-lg bg-[#A14646] px-4 py-2.5 text-sm font-bold text-white" type="submit">Confirm</button></form></div></div>
     <form id="order-action-form" method="post" class="hidden"><input name="csrf_token" type="hidden" value="<?= e($csrfToken) ?>"><input id="order-action" name="action" type="hidden"><input id="order-id" name="order_id" type="hidden"><input id="order-status" name="order_status" type="hidden"></form>
     <script>
         function openModal(id) { const modal = document.getElementById(id); modal.classList.remove('hidden'); modal.classList.add('flex'); document.body.classList.add('overflow-hidden'); }
@@ -312,7 +391,7 @@ $tabLabels = ['suppliers' => 'Supplier List', 'create-order' => 'Create Purchase
         function updateOrder(id, status) { document.getElementById('order-action').value = 'update_order_status'; document.getElementById('order-id').value = id; document.getElementById('order-status').value = status; document.getElementById('order-action-form').submit(); }
         function viewOrder(order) { document.getElementById('detail-po').textContent = 'PO-' + String(order.order_id).padStart(4, '0'); document.getElementById('detail-status').textContent = order.order_status; document.getElementById('detail-supplier').textContent = order.supplier_name; document.getElementById('detail-material').textContent = order.material_name; document.getElementById('detail-quantity').textContent = order.quantity_ordered + ' ' + order.unit; document.getElementById('detail-date').textContent = order.order_date; openModal('orderDetailsModal'); }
         function openOrderUpdate(order) { document.getElementById('update-order-id').value = order.order_id; document.getElementById('update-po').textContent = 'PO-' + String(order.order_id).padStart(4, '0'); document.getElementById('update-current-status').textContent = order.order_status; document.getElementById('update-supplier').textContent = order.supplier_name; document.getElementById('update-material').textContent = order.material_name; document.getElementById('update-quantity').textContent = order.quantity_ordered + ' ' + order.unit; const status = document.getElementById('update-status'); const save = document.getElementById('save-order-update'); const isPending = order.order_status === 'Pending'; status.disabled = !isPending; save.disabled = !isPending; save.classList.toggle('opacity-50', !isPending); openModal('orderUpdateModal'); }
-        function deleteOrder(id) { document.getElementById('confirm-title').textContent = 'Cancel Purchase Order?'; document.getElementById('confirm-text').textContent = 'Are you sure you want to cancel this purchase order? It will be removed from the order list.'; document.getElementById('confirm-action').value = 'delete_order'; document.getElementById('confirm-id').name = 'order_id'; document.getElementById('confirm-id').value = id; document.querySelector('#confirm-form button[type=submit]').textContent = 'Confirm Cancel'; openModal('confirmModal'); }
+        function confirmOrderStatus(id, status) { const isVoiding = status === 'Voided'; document.getElementById('confirm-title').textContent = isVoiding ? 'Void Purchase Order?' : 'Cancel Purchase Order?'; document.getElementById('confirm-text').textContent = isVoiding ? 'This purchase order will be marked Voided and retained in the order history.' : 'This valid purchase order will be marked Cancelled and retained in the order history.'; document.getElementById('confirm-action').value = 'update_order_status'; document.getElementById('confirm-id').name = 'order_id'; document.getElementById('confirm-id').value = id; document.getElementById('confirm-status').value = status; document.querySelector('#confirm-form button[type=submit]').textContent = isVoiding ? 'Confirm Void' : 'Confirm Cancel'; openModal('confirmModal'); }
         document.addEventListener('keydown', event => { if (event.key === 'Escape') document.querySelectorAll('[role="dialog"]').forEach(modal => { if (!modal.classList.contains('hidden')) closeModal(modal.id); }); });
         document.querySelectorAll('[role="dialog"]').forEach(modal => modal.addEventListener('click', event => { if (event.target === modal) closeModal(modal.id); }));
     </script>

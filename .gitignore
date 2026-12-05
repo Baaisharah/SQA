@@ -1,0 +1,27 @@
+/vendor/
+/.env
+/.phpunit.cache/
+/bootstrap/cache/*.php
+/storage/**/*.log
+/storage/framework/cache/data/*
+/storage/framework/sessions/*
+/storage/framework/views/*
+/database/*.sqlite
+/storage/testing/
+
+# Local-only artefacts, credentials and database exports
+/node_modules/
+/.env.*
+!/.env.example
+/auth.json
+/public/build/
+/public/hot
+/public/storage
+/storage/app/
+*.sql
+*.sql.gz
+*.sql.zip
+*.dump
+*.bak
+!/suka_dessert_inventory.sql
+!/module1_capacity_seed.sql
