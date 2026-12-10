@@ -1,0 +1,149 @@
+Suka Dessert - Module 2 evidence run 
+Started: Wed 12/09/2026 15:52:01.10 
+PHP 8.2.12 (cli) (built: Oct 24 2023 21:15:15) (ZTS Visual C++ 2019 x64)
+Copyright (c) The PHP Group
+Zend Engine v4.2.12, Copyright (c) Zend Technologies
+ 
+===== PHPUNIT ===== 
+PHPUnit 11.5.58 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.2.12
+Configuration: C:\Users\dhooo\SQA\phpunit.xml
+
+............................................                      44 / 44 (100%)
+
+Time: 00:03.432, Memory: 48.00 MB
+
+Auth (Tests\Feature\Shared\Auth)
+ ✔ Guests are redirected to login from every screen
+ ✔ Guest cannot change dessert data even by direct requests
+ ✔ Valid login opens the dashboard and logout closes the session
+ ✔ Wrong password unknown user and empty fields are rejected
+ ✔ Repeated failed logins are throttled
+ ✔ Passwords are stored hashed
+ ✔ Staff can add and adjust but cannot delete batches
+ ✔ Admin can delete batches and sees the delete button
+ ✔ Create user command validates role and password
+
+Capacity (Tests\Feature\Shared\Capacity)
+ ✔ Five hundred suppliers and orders are filtered and paginated in sql
+
+Error Handling (Tests\Feature\Shared\ErrorHandling)
+ ✔ Database failure rolls back logs and returns safe response
+
+Expiry Service (Tests\Unit\Module2\ExpiryService)
+ ✔ Expiry thresholds
+
+Inventory (Tests\Feature\Module2\Inventory)
+ ✔ Create refresh search and delete batch
+ ✔ Sale and wastage deduct once with required audit fields
+ ✔ Overdeduction missing staff and invalid dates are rejected
+ ✔ Wastage failure rolls back quantity
+
+Purchase Order (Tests\Feature\Module1\PurchaseOrder)
+ ✔ Create decimal quantity order and history
+ ✔ Invalid references dates quantity and status are rejected
+ ✔ Creation rolls back if history insert fails
+
+Purchase Order Service (Tests\Unit\Module1\PurchaseOrderService)
+ ✔ Only pending to a final state is allowed
+
+Purchase Order Status (Tests\Feature\Module1\PurchaseOrderStatus)
+ ✔ Pending can transition once without modifying stock with data set #0
+ ✔ Pending can transition once without modifying stock with data set #1
+ ✔ Pending can transition once without modifying stock with data set #2
+ ✔ Status rolls back when audit fails
+ ✔ Request cannot choose a different target status
+
+Quality Scenario (Tests\Feature\Module2\QualityScenario)
+ ✔ Tc003 missing fields and invalid numbers are rejected
+ ✔ Tc016 sql injection payloads are treated as data
+ ✔ Tc017 tampered parameters are rejected or ignored
+ ✔ Tc022 cascade removes only the deleted batchs logs without orphans
+ ✔ Tc014 tc015 delete requires confirmation and offers keep option
+
+Raw Material (Tests\Feature\Module3\RawMaterial)
+ ✔ Material crud and stock adjustments
+ ✔ Invalid references negative stock and precision are rejected
+ ✔ Material delete protects po history
+ ✔ Search category and stock filters are combined
+
+Regression (Tests\Feature\Shared\Regression)
+ ✔ Every original screen renders preserved navigation and modals
+ ✔ Original bookmarks redirect and legacy posts are not executed
+ ✔ Csrf middleware rejects missing token outside test bypass
+ ✔ Relationships use existing custom ids
+ ✔ Restricted database fk prevents history cascade
+ ✔ Adoption keeps existing ids and backfills labelled history once
+
+Supplier (Tests\Feature\Module1\Supplier)
+ ✔ Supplier crud for an unreferenced supplier
+ ✔ Invalid supplier and duplicate email do not write
+ ✔ Referenced supplier deletion preserves all records
+ ✔ Nonexistent supplier returns 404
+
+OK (44 tests, 448 assertions)
+ 
+===== MEASURE current data ===== 
+Database: mysql / suka_dessert_inventory
+Batches in table during measurement: 4
+Run 1: status 200, 47.1 ms, peak 19.82 MB
+Run 2: status 200, 58.2 ms, peak 19.82 MB
+Run 3: status 200, 50.7 ms, peak 19.82 MB
+Run 4: status 200, 55.4 ms, peak 19.82 MB
+Run 5: status 200, 120.9 ms, peak 19.82 MB
+
+| Batches | Runs | Peak memory median (MB) | Peak memory max (MB) | Time median (ms) | Time max (ms) |
+|---|---|---|---|---|---|
+| 4 | 5 | 19.82 | 19.82 | 55.4 | 120.9 |
+
+Temporary LOADTEST- rows removed. PHP 8.2.12, Windows
+ 
+===== MEASURE 500 rows ===== 
+Database: mysql / suka_dessert_inventory
+Batches in table during measurement: 504
+Run 1: status 200, 53.5 ms, peak 19.91 MB
+Run 2: status 200, 55.0 ms, peak 19.91 MB
+Run 3: status 200, 70.1 ms, peak 19.91 MB
+Run 4: status 200, 49.4 ms, peak 19.91 MB
+Run 5: status 200, 48.0 ms, peak 19.91 MB
+
+| Batches | Runs | Peak memory median (MB) | Peak memory max (MB) | Time median (ms) | Time max (ms) |
+|---|---|---|---|---|---|
+| 504 | 5 | 19.91 | 19.91 | 53.5 | 70.1 |
+
+Temporary LOADTEST- rows removed. PHP 8.2.12, Windows
+ 
+===== MEASURE 5000 rows ===== 
+Database: mysql / suka_dessert_inventory
+Batches in table during measurement: 5004
+Run 1: status 200, 75.1 ms, peak 19.91 MB
+Run 2: status 200, 75.0 ms, peak 19.91 MB
+Run 3: status 200, 88.0 ms, peak 19.91 MB
+Run 4: status 200, 70.0 ms, peak 19.91 MB
+Run 5: status 200, 87.3 ms, peak 19.91 MB
+
+| Batches | Runs | Peak memory median (MB) | Peak memory max (MB) | Time median (ms) | Time max (ms) |
+|---|---|---|---|---|---|
+| 5004 | 5 | 19.91 | 19.91 | 75.1 | 88.0 |
+
+Temporary LOADTEST- rows removed. PHP 8.2.12, Windows
+ 
+===== CONCURRENCY 8 workers x 3 ===== 
+Database: mysql / suka_dessert_inventory
+Workers: 8 (each makes 3 deductions), start spread between workers: 12 ms
+| Initial qty | Expected final qty | Actual final qty | Lost updates | Expected wastage logs | Actual wastage logs | Worker errors | Result |
+|---|---|---|---|---|---|---|---|
+| 48 | 24 | 24 | 0 | 12 | 12 | 0 | PASS |
+Temporary CONCURRENCY-TEST batch removed.
+ 
+===== CONCURRENCY 10 workers x 5 ===== 
+Database: mysql / suka_dessert_inventory
+Workers: 10 (each makes 5 deductions), start spread between workers: 32 ms
+| Initial qty | Expected final qty | Actual final qty | Lost updates | Expected wastage logs | Actual wastage logs | Worker errors | Result |
+|---|---|---|---|---|---|---|---|
+| 100 | 50 | 50 | 0 | 25 | 25 | 0 | PASS |
+Temporary CONCURRENCY-TEST batch removed.
+ 
+Finished: Wed 12/09/2026 15:52:27.14 
+ALL DONE 

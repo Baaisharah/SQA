@@ -25,3 +25,8 @@
 *.bak
 !/suka_dessert_inventory.sql
 !/module1_capacity_seed.sql
+
+# Local QA helpers (qa-start.bat holds a local QA password)
+/tools/qa-start.bat
+/tools/qa-start-log.txt
+/tools/qa-clean-log.txt

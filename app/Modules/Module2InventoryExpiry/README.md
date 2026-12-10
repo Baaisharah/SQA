@@ -13,4 +13,4 @@
 - 🔒 **Transactions:** create/delete/status refresh and stock adjustment. Lock batch before checking quantity; deduction and wastage log commit together. Preserve existing batch-delete cascade to wastage logs.
 - ⚡ **Capacity:** SQL text filtering, expiry/status ordering, aggregates and 20-row pages. Existing status/expiry indexes retained.
 - 🧪 **Tests:** tests/Feature/Module2 and tests/Unit/Module2.
-- 🚫 **Must not modify:** suppliers, purchase orders, purchase-order history, raw material quantities or reorder levels. Do not import Module 1/3 workflows, services, controllers or views. Policies directory is reserved; the original system has no user-role policy to port.
+- 🚫 **Must not modify:** suppliers, purchase orders, purchase-order history, raw material quantities or reorder levels. Do not import Module 1/3 workflows, services, controllers or views. Access: every route requires sign-in; deleting a batch is admin-only (`role:admin` in routes/module2.php) and the delete button is hidden for staff. A module-local policy is not needed yet; the Policies directory stays reserved.

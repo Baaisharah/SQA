@@ -186,16 +186,16 @@
             </button>
             <details class="relative">
                 <summary class="flex cursor-pointer list-none items-center gap-2">
-                    <span class="flex h-9 w-9 items-center justify-center rounded-full bg-[#FDB773] text-sm font-bold text-[#A14646]">AD</span>
+                    <span class="flex h-9 w-9 items-center justify-center rounded-full bg-[#FDB773] text-sm font-bold text-[#A14646]">{{ \Illuminate\Support\Str::upper(\Illuminate\Support\Str::substr(auth()->user()->name, 0, 2)) }}</span>
                     <span class="hidden text-left xl:block">
-                        <span class="block text-xs font-bold">Admin</span>
-                        <span class="block text-[10px] text-[#8A7777]">Suka Kitchen</span>
+                        <span class="block text-xs font-bold">{{ auth()->user()->name }}</span>
+                        <span class="block text-[10px] text-[#8A7777]">{{ ucfirst(auth()->user()->role) }}</span>
                     </span>
                     <i class="fa-solid fa-chevron-down text-[10px] text-[#8A7777]"></i>
                 </summary>
                 <div class="soft-card absolute right-0 mt-3 w-44 rounded-lg p-2 text-sm">
                     <a class="block rounded px-3 py-2 hover:bg-[#FFF0EC]" href="#">Profile settings</a>
-                    <a class="block rounded px-3 py-2 hover:bg-[#FFF0EC]" href="#">Sign out</a>
+                    <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit" class="block w-full rounded px-3 py-2 text-left hover:bg-[#FFF0EC]">Sign out</button></form>
                 </div>
             </details>
         </div>

@@ -5,10 +5,11 @@ Laravel 12 / PHP 8.2+, with physically separated modules and the original page d
 ## Project status (2026-12-05)
 
 - The migration from procedural PHP to Laravel is complete. Laravel is the active implementation.
-- The database migration is complete on the development database: all three migrations are applied. Each other computer must run the migrations on its own database.
+- Sign-in and roles were added on 2026-12-09 (see [Sign-in and roles](#sign-in-and-roles)). The database migration is complete on the development database for the first three migrations; the fourth, `2026_12_09_000004_create_users_table`, must be run on every computer with `php artisan migrate`.
   - `2026_11_16_000001_adopt_inventory_tables`
   - `2026_11_16_000002_preserve_purchase_order_history`
   - `2026_12_05_000003_add_missing_purchase_order_indexes`
+  - `2026_12_09_000004_create_users_table` (adds only the `users` table)
 - Current GitHub branch: [`feature/laravel-migration`](https://github.com/Baaisharah/SQA/tree/feature/laravel-migration). It has not been merged into `main`, which still holds the old PHP version.
 - The old PHP pages are archived in [`legacy/`](legacy/README.md). Do not run them.
 
@@ -49,7 +50,7 @@ Check the result with `php artisan migrate:status`.
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-Open <http://127.0.0.1:8000>. There is no login, so keep the server on this computer only.
+Open <http://127.0.0.1:8000>. You are redirected to the sign-in page until you log in. Create the first account as described in [Sign-in and roles](#sign-in-and-roles).
 
 For Apache/XAMPP, set the site document root to this repository's **public/** directory and enable `mod_rewrite`. Never serve the repository root or `legacy/`. Public routes redirect old GET bookmarks to Laravel. Old POST dispatch is not enabled.
 
@@ -61,7 +62,25 @@ For Apache/XAMPP, set the site document root to this repository's **public/** di
 | [Module 2](app/Modules/Module2InventoryExpiry/README.md) | Dessert batches, expiry, sold deductions, wastage | None |
 | [Module 3](app/Modules/Module3RawMaterials/README.md) | Raw material CRUD, stock adjustments, low-stock alerts | Supplier catalog and PO-reference check |
 
-Shared contracts are wired in `AppServiceProvider`. Relationships share the existing tables. The shared dashboard only reads aggregate projections; it never triggers a module workflow. There is no pre-existing login/role system, so this refactor does not invent one. Requests preserve the original administrator access model. `Policies` directories are reserved for module-local policies; Module 1 includes its domain transition policy.
+Shared contracts are wired in `AppServiceProvider`. Relationships share the existing tables. The shared dashboard only reads aggregate projections; it never triggers a module workflow. Sign-in is shared by all modules (see [Sign-in and roles](#sign-in-and-roles)); the original system had none. `Policies` directories are reserved for module-local policies; Module 1 includes its domain transition policy.
+
+## Sign-in and roles
+
+Every page except `/login` requires a signed-in user (Laravel session guard). Sessions are regenerated at login, failed logins are limited to 5 attempts per minute per client, passwords are stored hashed, and the existing CSRF protection stays on for all forms.
+
+| Role | Access |
+| --- | --- |
+| `admin` | Everything, including deleting dessert batches |
+| `staff` | Everything except deleting dessert batches (Module 2 delete is `role:admin`); the same `role:` middleware can be added to other routes |
+
+No default password is stored in the repository. After `php artisan migrate`, create accounts with the command below; it asks for the password (twice) without showing it.
+
+```powershell
+php artisan suka:create-user admin@sukadessert.test --role=admin --name="Store Admin"
+php artisan suka:create-user staff@sukadessert.test --role=staff --name="Kitchen Staff"
+```
+
+Running the command again with the same email updates that user. Tests sign in automatically as an admin; `tests/Feature/Shared/AuthTest.php` covers guests, wrong passwords, throttling, hashing and the staff/admin difference.
 
 ## Rules and intentional corrections
 

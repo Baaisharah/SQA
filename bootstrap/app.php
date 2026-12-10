@@ -8,7 +8,9 @@ use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(web: __DIR__.'/../routes/web.php', commands: __DIR__.'/../routes/console.php', health: '/up')
-    ->withMiddleware(function (Middleware $middleware): void {})
+    ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias(['role' => \App\Shared\Middleware\EnsureRole::class]);
+    })
     ->withExceptions(function (Exceptions $exceptions): void {
         // 🔒 Technical details go to Laravel logs; database failures never reach the UI.
         $exceptions->render(function (QueryException $exception, Request $request) {

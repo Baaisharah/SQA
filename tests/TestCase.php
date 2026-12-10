@@ -2,10 +2,14 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use App\Shared\Models\User;
 use Illuminate\Support\Facades\DB;
 
 abstract class TestCase extends BaseTestCase
 {
+    /** Most tests run as a signed-in admin; AuthTest turns this off to test guests. */
+    protected bool $signedIn = true;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -14,6 +18,11 @@ abstract class TestCase extends BaseTestCase
         }
         $this->artisan('migrate', ['--force' => true])->assertExitCode(0);
         $this->travelTo(\Carbon\Carbon::parse('2026-11-16 12:00:00', 'Asia/Singapore'));
+        if ($this->signedIn) { $this->actingAs($this->makeUser('admin')); }
+    }
+    protected function makeUser(string $role, string $password = 'Password#2026'): User
+    {
+        return User::create(['name' => ucfirst($role), 'email' => $role.'@example.test', 'password' => $password, 'role' => $role]);
     }
     protected function fixtures(): void
     {

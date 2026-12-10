@@ -1,12 +1,21 @@
 <?php
+use App\Shared\Controllers\AuthController;
 use App\Shared\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 
 // 🛣️ Shared read-only dashboard and module route registration; web/CSRF middleware applies.
-Route::get('/', DashboardController::class)->name('dashboard');
-require __DIR__.'/module1.php';
-require __DIR__.'/module2.php';
-require __DIR__.'/module3.php';
+// 🔐 Sign-in is public; everything else (dashboard and all three modules) requires an authenticated user.
+Route::middleware('guest')->group(function () {
+    Route::get('login', [AuthController::class, 'create'])->name('login');
+    Route::post('login', [AuthController::class, 'store'])->middleware('throttle:5,1')->name('login.store');
+});
+Route::middleware('auth')->group(function () {
+    Route::post('logout', [AuthController::class, 'destroy'])->name('logout');
+    Route::get('/', DashboardController::class)->name('dashboard');
+    require __DIR__.'/module1.php';
+    require __DIR__.'/module2.php';
+    require __DIR__.'/module3.php';
+});
 
 // Old bookmarks redirect to named routes; legacy POST dispatch is deliberately not served.
 Route::get('/dashboard.php', fn () => to_route('dashboard'));
