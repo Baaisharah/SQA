@@ -29,9 +29,27 @@ class RawMaterialService
             // Integer hundredths avoid floating-point rounding/overflow at DECIMAL(10,2) boundaries.
             $current = (int) round((float) $material->quantity_in_stock * 100); $change = (int) round((float) $data['adjustment'] * 100);
             $balance = $data['direction'] === 'received' ? $current + $change : $current - $change;
-            if ($balance < 0 || $balance > 9999999999) {
-                throw ValidationException::withMessages(['adjustment' => 'Quantity must stay between 0 and 99,999,999.99.']);
-            }
+            // if ($balance < 0 || $balance > 9999999999) {
+            //     throw ValidationException::withMessages(['adjustment' => 'Quantity must stay between 0 and 99,999,999.99.']);
+            // }
+            // Prevent deduction exceeding available stock.
+if ($balance < 0) {
+    throw ValidationException::withMessages([
+        'adjustment' =>
+            'Insufficient stock. Only ' .
+            number_format($current / 100, 2) . ' ' .
+            $material->unit .
+            ' is available. Please enter a smaller quantity.'
+    ]);
+}
+
+// Prevent stock quantity exceeding database capacity.
+if ($balance > 9999999999) {
+    throw ValidationException::withMessages([
+        'adjustment' =>
+            'The resulting stock quantity cannot exceed 99,999,999.99.'
+    ]);
+}
             $material->quantity_in_stock = number_format($balance / 100, 2, '.', ''); $material->save();
         });
     }

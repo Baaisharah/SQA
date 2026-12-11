@@ -11,8 +11,25 @@ use Illuminate\Http\Request;
 class RawMaterialController
 {
     public function __construct(private RawMaterialService $service) {}
-    public function index(Request $request) { return view('module3.materials.index', $this->service->page('materials', $request->only('q', 'category', 'status'))); }
-    public function create() { return view('module3.materials.create', $this->service->page('add-material')); }
+public function index(Request $request)
+{
+    $filters = $request->validate([
+        'q' => ['nullable', 'string', 'max:150'],
+        'category' => [
+            'nullable',
+            'in:Ingredient,Packaging'
+        ],
+        'status' => [
+            'nullable',
+            'in:Available,Low Stock,Out of Stock'
+        ],
+    ]);
+
+    return view(
+        'module3.materials.index',
+        $this->service->page('materials', $filters)
+    );
+}    public function create() { return view('module3.materials.create', $this->service->page('add-material')); }
     public function adjustments() { return view('module3.materials.adjustments', $this->service->page('adjustments')); }
     public function store(StoreRawMaterialRequest $request) { $this->service->create($request->validated()); return $this->success('Raw material added successfully.'); }
     public function update(UpdateRawMaterialRequest $request, int $material) { $this->service->update($material, $request->validated()); return $this->success('Raw material details updated.'); }

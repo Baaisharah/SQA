@@ -40,4 +40,146 @@ class RawMaterialTest extends TestCase
         $this->get(route('module3.materials.index', ['q' => 'Sweet Supply', 'category' => 'Ingredient', 'status' => 'Low Stock']))->assertOk()->assertSee('Butter');
         $this->get(route('module3.materials.index', ['status' => 'Available']))->assertOk()->assertSee('No raw materials found');
     }
+
+    public function test_zero_and_negative_adjustments_are_rejected(): void
+{
+    $this->fixtures();
+
+    foreach (['0', '-1', '-5.50'] as $quantity) {
+
+        $this->postJson(
+            route('module3.materials.adjust', 73),
+            [
+                'direction' => 'received',
+                'adjustment' => $quantity,
+            ]
+        )
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['adjustment']);
+
+        $this->assertDatabaseHas('raw_materials', [
+            'material_id' => 73,
+            'quantity_in_stock' => 5.25,
+        ]);
+    }
+}
+
+public function test_excessive_deduction_preserves_stock(): void
+{
+    $this->fixtures();
+
+    $this->postJson(
+        route('module3.materials.adjust', 73),
+        [
+            'direction' => 'used',
+            'adjustment' => '10.00',
+        ]
+    )
+    ->assertUnprocessable()
+    ->assertJsonValidationErrors(['adjustment']);
+
+    $this->assertDatabaseHas('raw_materials', [
+        'material_id' => 73,
+        'quantity_in_stock' => 5.25,
+    ]);
+}
+
+public function test_using_all_stock_updates_quantity_to_zero(): void
+{
+    $this->fixtures();
+
+    $this->post(
+        route('module3.materials.adjust', 73),
+        [
+            'direction' => 'used',
+            'adjustment' => '5.25',
+        ]
+    )->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('raw_materials', [
+        'material_id' => 73,
+        'quantity_in_stock' => 0,
+    ]);
+
+    $response = $this->get(
+        route('module3.materials.index')
+    );
+
+    $response->assertOk();
+
+    $materials = $response->viewData('materials');
+
+    $this->assertSame(
+        'Out of Stock',
+        $materials[0]['stock_status']
+    );
+}
+
+public function test_material_can_be_created_and_viewed(): void
+{
+    $this->fixtures();
+
+    $data = array_replace(
+        $this->materialData(),
+        ['material_name' => 'Test Chocolate']
+    );
+
+    $this->post(
+        route('module3.materials.store'),
+        $data
+    )->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas(
+        'raw_materials',
+        ['material_name' => 'Test Chocolate']
+    );
+
+    $this->get(route('module3.materials.index'))
+        ->assertOk()
+        ->assertSee('Test Chocolate');
+}
+
+public function test_invalid_category_is_rejected(): void
+{
+    $this->fixtures();
+
+    $data = array_replace(
+        $this->materialData(),
+        [
+            'material_name' => 'Invalid Category Test',
+            'category' => 'Equipment',
+        ]
+    );
+
+    $this->postJson(
+        route('module3.materials.store'),
+        $data
+    )
+    ->assertUnprocessable()
+    ->assertJsonValidationErrors(['category']);
+
+    $this->assertDatabaseMissing('raw_materials', [
+        'material_name' => 'Invalid Category Test',
+    ]);
+}
+
+public function test_invalid_adjustment_direction_is_rejected(): void
+{
+    $this->fixtures();
+
+    $this->postJson(
+        route('module3.materials.adjust', 73),
+        [
+            'direction' => 'invalid',
+            'adjustment' => '5.00',
+        ]
+    )
+    ->assertUnprocessable()
+    ->assertJsonValidationErrors(['direction']);
+
+    $this->assertDatabaseHas('raw_materials', [
+        'material_id' => 73,
+        'quantity_in_stock' => 5.25,
+    ]);
+}
 }
