@@ -11,11 +11,12 @@ class RegressionTest extends TestCase
     public function test_every_original_screen_renders_preserved_navigation_and_modals(): void
     {
         $this->fixtures();
-        foreach (['dashboard', 'module1.suppliers.index', 'module1.purchase-orders.create', 'module1.purchase-orders.index', 'module1.purchase-orders.receiving', 'module2.batches.index', 'module3.materials.index', 'module3.materials.create', 'module3.materials.adjustments'] as $name) {
+        foreach (['dashboard', 'module1.suppliers.index', 'module1.purchase-orders.create', 'module1.purchase-orders.index', 'module2.batches.index', 'module3.materials.index', 'module3.materials.create', 'module3.materials.adjustments'] as $name) {
             $this->get(route($name))->assertOk()->assertSee('Suka Dessert')->assertSee('sukadessertlogo.jpg')->assertSee('module2/batches');
         }
         $this->get(route('module1.suppliers.index'))->assertSee('supplierModal');
-        $this->get(route('module1.purchase-orders.receiving'))->assertSee('Butter')->assertSee('Receive order');
+        // The receiving workflow now lives in Order Tracking (see Module1/NavigationLayoutTest).
+        $this->get(route('module1.purchase-orders.index'))->assertSee('Butter')->assertSee('Receive order');
         $this->get(route('module3.materials.adjustments'))->assertSee('Butter')->assertSee('Reorder alerts');
     }
     public function test_original_bookmarks_redirect_and_legacy_posts_are_not_executed(): void

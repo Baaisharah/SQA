@@ -14,7 +14,7 @@ class CapacityTest extends TestCase
             $orders[] = ['order_id' => 1000+$i, 'supplier_id' => 1000+$i, 'material_id' => 73, 'quantity_ordered' => 2, 'order_status' => 'Pending', 'order_date' => '2026-11-16'];
         }
         DB::table('suppliers')->insert($suppliers); DB::table('purchase_orders')->insert($orders);
-        DB::enableQueryLog(); $page = app(PurchaseOrderRepository::class)->listing('Capacity Supplier');
+        DB::enableQueryLog(); $page = app(PurchaseOrderRepository::class)->listing(['q' => 'Capacity Supplier']);
         $this->assertSame(500, $page->total()); $this->assertCount(20, $page->items());
         foreach ($page->items() as $order) { $this->assertTrue($order->relationLoaded('supplier')); $this->assertTrue($order->relationLoaded('material')); }
         $this->assertLessThanOrEqual(4, count(DB::getQueryLog())); DB::disableQueryLog();

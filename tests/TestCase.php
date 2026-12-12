@@ -31,6 +31,8 @@ abstract class TestCase extends BaseTestCase
         DB::table('purchase_orders')->insert(['order_id' => 105, 'supplier_id' => 41, 'material_id' => 73, 'quantity_ordered' => 3.25, 'order_status' => 'Pending', 'order_date' => '2026-11-16']);
         DB::table('dessert_batches')->insert(['batch_id' => 29] + $this->batchData() + ['status' => 'Fresh']);
     }
+    // Module 1 create-order form payload: a fresh idempotency token per intentional new order; the order date is never sent.
+    protected function orderPayload(array $override = []): array { return array_merge(['submission_token' => (string) \Illuminate\Support\Str::uuid(), 'supplier_id' => 41, 'material_id' => 73, 'quantity_ordered' => '2'], $override); }
     protected function supplierData(): array { return ['supplier_name' => 'Sweet Supply', 'contact_person' => 'Aisha', 'phone' => '+60-12-555-0101', 'email' => 'aisha@example.com', 'address' => '12 Jalan Pastry']; }
     protected function materialData(): array { return ['material_name' => 'Butter', 'category' => 'Ingredient', 'unit' => 'kg', 'quantity_in_stock' => '5.25', 'reorder_level' => '6.00', 'supplier_id' => 41]; }
     protected function batchData(): array { return ['item_name' => 'Choco Jars', 'category' => 'Choco Jar', 'quantity' => 10, 'production_date' => '2026-11-16', 'expiry_date' => '2026-11-20', 'storage_location' => 'Chiller A']; }

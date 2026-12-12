@@ -15,7 +15,7 @@ Laravel 12 / PHP 8.2+, with physically separated modules and the original page d
 
 ## Requirements
 
-PHP 8.2+, Composer, and MySQL or MariaDB (XAMPP is fine). Node.js is only needed for the optional checks in `tools/`; the application has no front-end build step. Pages load Tailwind, fonts and icons from the internet.
+PHP 8.2+, Composer, and **MySQL 8.0** (verified on 8.0.41, installed as the `MySQL80` Windows service). The application and its tests use MySQL 8 only: XAMPP's bundled MariaDB is not used. XAMPP is still fine for PHP, Apache and phpMyAdmin. Node.js is only needed for the optional checks in `tools/`; the application has no front-end build step. Pages load Tailwind, fonts and icons from the internet.
 
 ## Install
 
@@ -32,7 +32,7 @@ If XAMPP ZIP is disabled, use `php -d extension=zip C:/composer/composer.phar in
 
 ## Set up the database
 
-Start MySQL in the XAMPP control panel and set your connection in `.env` (default database: `suka_dessert_inventory`). Then choose one case.
+Make sure the `MySQL80` Windows service is running (`Get-Service MySQL80`; set it to start automatically if you want it available after a restart), and set your connection in `.env`: `DB_HOST=127.0.0.1`, `DB_PORT=3306` and, by default, `DB_DATABASE=suka_dessert_inventory`. Do not start XAMPP's MariaDB at the same time: it also uses port 3306. phpMyAdmin from XAMPP can browse the same MySQL service. Then choose one case.
 
 **New, empty setup.** Create an empty database named `suka_dessert_inventory`, then run `php artisan migrate`. This creates all tables with no data.
 
@@ -98,7 +98,7 @@ Run `composer test` or `php vendor/phpunit/phpunit/phpunit --testdox`. PHPUnit *
 
 `php artisan route:list --except-vendor` inspects routes. `php artisan view:cache` compiles views. See the conversion report for actual results and the distinction between SQLite verification and MySQL locking/DDL verification.
 
-Additional Windows checks use installed Chrome, Node 24 and XAMPP without Node packages: `node tools/browser-smoke.cjs` creates a uniquely named browser fixture and runs a temporary local server and headless browser. `node tools/mysql-smoke.cjs` initializes a separate temporary MariaDB instance under `storage/testing/mysql-*`, imports the legacy SQL into that instance, verifies migration/locks/history/capacity, and shuts it down. Neither command uses the normal XAMPP database. Test storage is ignored by Git; existing fixture databases are never replaced automatically.
+Additional Windows checks use installed Chrome, Node 24 and PHP without Node packages: `node tools/browser-smoke.cjs` creates a uniquely named browser fixture and runs a temporary local server and headless browser. `node tools/mysql-smoke.cjs` uses the installed MySQL 8 server tools (`C:\Program Files\MySQL\MySQL Server 8.0\bin`; set the `MYSQL_HOME` environment variable for another location) to initialize a separate temporary MySQL 8 instance under `storage/testing/mysql-*`, bound to `127.0.0.1` on a free port. It imports the legacy SQL into that instance, verifies migration/locks/history/capacity, shuts it down, and deletes the temporary data folder after a successful run (set `KEEP_TEST_DATA=1` to keep it; a failed run always keeps it). The tools refuse MariaDB, port 3306 and any instance outside `storage/testing/mysql-*`. Neither command touches the `MySQL80` service or the normal database. Test storage is ignored by Git; existing fixture databases are never replaced automatically.
 
 `node tools/verify-preserved-ui.cjs` checks that the Blade views keep the original styling by reading (not running) the archived pages in `legacy/`.
 

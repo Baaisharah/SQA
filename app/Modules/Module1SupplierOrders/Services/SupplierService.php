@@ -21,8 +21,10 @@ class SupplierService
     {
         DB::transaction(function () use ($id) {
             $supplier = $this->suppliers->find($id, true);
-            if ($this->orders->hasSupplier($id) || $this->materials->hasSupplier($id)) {
-                throw ValidationException::withMessages(['supplier' => 'This supplier is used by materials or purchase orders and cannot be deleted.']);
+            $hasOrders = $this->orders->hasSupplier($id); $hasMaterials = $this->materials->hasSupplier($id);
+            if ($hasOrders || $hasMaterials) {
+                $why = array_filter([$hasOrders ? 'purchase orders' : null, $hasMaterials ? 'raw materials' : null]);
+                throw ValidationException::withMessages(['supplier' => sprintf('"%s" cannot be deleted because it is still used by %s. Suppliers with linked records are kept so the order and material history stays traceable.', $supplier->supplier_name, implode(' and ', $why))]);
             }
             $supplier->delete();
         });
