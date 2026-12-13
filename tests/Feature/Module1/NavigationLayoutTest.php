@@ -114,20 +114,20 @@ class NavigationLayoutTest extends TestCase
             $this->assertMatchesRegularExpression('#class="tab-link [^"]*" href="[^"]*/module1/suppliers">Supplier List</a>.*class="tab-link [^"]*" href="[^"]*/module1/purchase-orders">Order Tracking</a>#s', $html);
             $this->assertStringNotContainsString('>Create Purchase Order</a>', $html, $route);
             $this->assertStringNotContainsString('href="'.route('module1.purchase-orders.create').'"', $html, $route);
-            // The shared sidebar (five items, Supplier & Order active) is the same for Staff.
-            $this->assertSame(5, substr_count($html, 'class="nav-item '), $route);
+            // The shared sidebar (four items, Supplier & Order active) is the same for Staff.
+            $this->assertSame(4, substr_count($html, 'class="nav-item '), $route);
         }
     }
-    public function test_sidebar_keeps_five_items_in_order_and_removes_welcome_settings_and_reminder(): void
+    public function test_sidebar_keeps_four_items_in_order_and_removes_welcome_reports_settings_and_reminder(): void
     {
         $this->fixtures();
         $html = $this->get(route('module1.purchase-orders.index'))->assertOk()->getContent();
-        $positions = array_map(fn ($label) => strpos($html, $label), ['> Dashboard</a>', '> Inventory &amp; Expiry</a>', '> Supplier &amp; Order</a>', '> Ingredient &amp; Raw Material</a>', '> Reports</a>']);
+        $positions = array_map(fn ($label) => strpos($html, $label), ['> Dashboard</a>', '> Inventory &amp; Expiry</a>', '> Supplier &amp; Order</a>', '> Ingredient &amp; Raw Material</a>']);
         $this->assertNotContains(false, $positions); $sorted = $positions; sort($sorted); $this->assertSame($sorted, $positions);
-        $this->assertSame(5, substr_count($html, 'class="nav-item '));
+        $this->assertSame(4, substr_count($html, 'class="nav-item '));
         $this->assertSame(1, substr_count($html, 'nav-item active'));
         $this->assertMatchesRegularExpression('#nav-item active[^>]*href="[^"]*/module1/suppliers"[^>]*>.*Supplier &amp; Order#s', $html);
-        foreach (['Welcome back', 'Settings', 'fa-gear', 'Order reminder', 'Review pending supplier orders'] as $removed) { $this->assertStringNotContainsString($removed, $html, $removed); }
+        foreach (['Welcome back', '> Reports</a>', 'fa-chart-pie', 'Settings', 'fa-gear', 'Order reminder', 'Review pending supplier orders'] as $removed) { $this->assertStringNotContainsString($removed, $html, $removed); }
         $this->assertStringContainsString('src="'.asset('sukadessertlogo.jpg').'"', $html);
         $this->assertStringContainsString('font-bold text-[#3B2A2A]">Suka Dessert</div>', $html);
     }

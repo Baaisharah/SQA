@@ -32,7 +32,6 @@
         h1, h2, h3, .brand-name {
             font-family: 'Playfair Display', serif;
         }
-        .prototype-bar { background: var(--dark); }
         .topbar, .sidebar { background: #fff; border-color: var(--line); }
         .sidebar { border-right: 1px solid var(--line); }
         .nav-item {
@@ -152,21 +151,7 @@
     </style>
 </head>
 <body>
-    <div class="prototype-bar px-4 py-2 text-center text-xs font-semibold tracking-wide text-white">
-        <span class="opacity-80">PROTOTYPE SWITCHER</span>
-        <span class="mx-2 opacity-50">/</span>
-        <div class="inline-flex items-center gap-2 text-xs">
-            <a class="rounded px-2 py-1 text-white hover:text-[#FDB773]" href="{{ route('module1.suppliers.index') }}">Module 1</a>
-            <span class="opacity-50">/</span>
-            <a class="rounded px-2 py-1 text-white hover:text-[#FDB773]" href="{{ route('module2.batches.index') }}">Module 2</a>
-            <span class="opacity-50">/</span>
-            <a class="rounded px-2 py-1 text-white hover:text-[#FDB773]" href="{{ route('module3.materials.index') }}">Module 3</a>
-            <span class="opacity-50">/</span>
-            <a class="rounded px-2 py-1 font-bold text-[#FDB773]" href="{{ route('dashboard') }}">Dashboard</a>
-        </div>
-    </div>
-
-    <header class="topbar fixed left-0 right-0 top-8 z-30 flex h-[72px] items-center justify-between border-b px-5 lg:left-64 lg:px-8">
+    <header class="topbar fixed left-0 right-0 top-0 z-30 flex h-[72px] items-center justify-between border-b px-5 lg:left-64 lg:px-8">
         <div class="flex min-w-0 items-center gap-3">
             <button class="mr-1 text-[#A14646] lg:hidden" type="button" aria-label="Open navigation">
                 <i class="fa-solid fa-bars text-lg"></i>
@@ -201,7 +186,7 @@
         </div>
     </header>
 
-    <aside id="sidebar" class="sidebar fixed bottom-0 left-0 top-[104px] z-40 w-64 px-4 py-7">
+    <aside id="sidebar" class="sidebar fixed bottom-0 left-0 top-[72px] z-40 lg:top-0 w-64 px-4 py-7">
         <div class="mb-7 flex items-center gap-3 px-3">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white">
                 <img src="{{ asset('sukadessertlogo.jpg') }}" alt="Suka Dessert Logo" class="h-full w-full object-contain">
@@ -226,12 +211,6 @@
             <a class="nav-item relative flex items-center gap-3 rounded-lg px-3 py-3 text-sm" href="{{ route('module3.materials.index') }}">
                 <i class="fa-solid fa-flask w-5 text-center"></i> Ingredient &amp; Raw Material
             </a>
-            <a class="nav-item relative flex items-center gap-3 rounded-lg px-3 py-3 text-sm" href="#">
-                <i class="fa-solid fa-chart-pie w-5 text-center"></i> Reports
-            </a>
-            <a class="nav-item relative flex items-center gap-3 rounded-lg px-3 py-3 text-sm" href="#">
-                <i class="fa-solid fa-gear w-5 text-center"></i> Settings
-            </a>
         </nav>
 
         <div class="absolute bottom-7 left-7 right-7 rounded-xl bg-[#FFF4F1] p-4">
@@ -242,7 +221,7 @@
         </div>
     </aside>
 
-    <main class="min-h-screen px-4 pb-12 pt-[136px] lg:ml-64 lg:px-8">
+    <main class="min-h-screen px-4 pb-12 pt-[104px] lg:ml-64 lg:px-8">
         <div class="mx-auto max-w-[1500px]">
             <div class="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                 <div>
