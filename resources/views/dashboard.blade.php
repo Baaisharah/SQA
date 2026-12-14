@@ -159,9 +159,6 @@
             <div class="brand-name truncate text-lg font-bold text-[#A14646] sm:text-xl">
                 {{ $brandTitle }}
             </div>
-            <span class="inline-flex items-center rounded-full border border-[#F0E4E2] bg-[#FFF4F1] px-2 py-1 text-[10px] font-bold uppercase tracking-[.12em] text-[#A14646]">
-                {{ $brandBadge }}
-            </span>
         </div>
 
         <div class="hidden items-center gap-6 md:flex">

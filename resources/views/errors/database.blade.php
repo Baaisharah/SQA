@@ -1,3 +1,2 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><title>Suka Dessert</title></head>
-<body><p>The database operation could not be completed. No changes were saved.</p><a href="{{ url()->previous() }}">Return to the previous page</a></body></html>
+{{-- 🔐 SHARED | 👁️ Shown when a database operation fails (QueryException, HTTP 503). The message text is unchanged; only the page is styled. --}}
+@include('errors.page', ['code' => 503, 'title' => 'Not saved', 'icon' => 'fa-database', 'message' => 'The database operation could not be completed. No changes were saved.'])

@@ -30,3 +30,4 @@
 /tools/qa-start.bat
 /tools/qa-start-log.txt
 /tools/qa-clean-log.txt
+/tools/*-log.txt
